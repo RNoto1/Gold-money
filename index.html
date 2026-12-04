@@ -86,6 +86,10 @@
   .deduct-input { background: var(--bg3); border: 1px solid rgba(201,168,76,0.4); color: var(--text); font-family: 'DM Mono', monospace; font-size: 20px; padding: 9px 12px; border-radius: 8px; width: 110px; outline: none; text-align: center; transition: border-color 0.2s; }
   .deduct-input:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201,168,76,0.1); }
 
+  .unit-toggle { display: inline-flex; background: var(--bg3); border: 1px solid var(--border); border-radius: 8px; padding: 4px; gap: 4px; }
+  .unit-btn { background: transparent; border: none; color: var(--muted); font-family: 'DM Mono', monospace; font-size: 13px; padding: 8px 18px; border-radius: 6px; cursor: pointer; transition: all 0.2s; }
+  .unit-btn.active { background: var(--gold-dark); color: var(--gold-light); }
+
   @keyframes fadeDown { from{opacity:0;transform:translateY(-20px)} to{opacity:1;transform:translateY(0)} }
   @keyframes fadeUp   { from{opacity:0;transform:translateY(16px)}  to{opacity:1;transform:translateY(0)} }
   .flash { animation: flashAnim 0.35s ease; }
@@ -115,7 +119,7 @@
   <div class="hint" id="spotHint">Enter the current spot price and press Calculate (or hit Enter)</div>
 </div>
 
-<!-- Smelter deduction -->
+<!-- Smelter deduction + unit -->
 <div class="card" style="animation-delay:0.1s">
   <div class="card-label">Smelter Deduction</div>
   <div class="input-line">
@@ -123,16 +127,22 @@
     <span class="sym" style="font-size:18px">%</span>
     <span class="hint" style="margin-top:0">deducted from each price — type to change</span>
   </div>
+  <div class="card-label" style="margin-top:20px">Pricing Unit</div>
+  <div class="unit-toggle">
+    <button class="unit-btn active" id="unit-dwt" onclick="setUnit('dwt')">Pennyweight</button>
+    <button class="unit-btn" id="unit-gram" onclick="setUnit('gram')">Gram</button>
+  </div>
+  <span class="hint">1 DWT = 1.55517384 g · pennyweight is your default</span>
 </div>
 
 <!-- Results -->
 <div class="card" style="animation-delay:0.15s">
-  <div class="card-label">Price Per DWT &amp; Purchase Total</div>
+  <div class="card-label" id="resultsLabel">Price Per DWT &amp; Purchase Total</div>
 
   <div class="grid-header">
     <div class="gh">Karat</div>
-    <div class="gh center">DWT qty</div>
-    <div class="gh">Pay/DWT</div>
+    <div class="gh center" id="gh-qty">DWT qty</div>
+    <div class="gh" id="gh-pay">Pay/DWT</div>
     <div class="gh">Subtotal</div>
   </div>
 
@@ -151,7 +161,7 @@
 
   <div class="formula-note">
     Per DWT: <code>(spot ÷ 20 ÷ 24) × (karat − 0.5) × (1 − deduction%)</code><br>
-    Subtotal = pay/DWT × quantity &nbsp;|&nbsp; Total = sum of all subtotals
+    Per gram: that ÷ 1.55517384 &nbsp;|&nbsp; Subtotal = pay/unit × quantity &nbsp;|&nbsp; Total = sum of all subtotals
   </div>
 </div>
 
@@ -164,6 +174,25 @@
     { label:'24K', karat:24, effective:23.5 },
   ];
   let spotPrice = null;
+  let unit = 'dwt';
+  const GRAMS_PER_DWT = 1.55517384;
+
+  function unitWord() { return unit === 'dwt' ? 'DWT' : 'g'; }
+
+  function setUnit(u) {
+    unit = u;
+    document.getElementById('unit-dwt').classList.toggle('active', u === 'dwt');
+    document.getElementById('unit-gram').classList.toggle('active', u === 'gram');
+    const w = unitWord();
+    document.getElementById('gh-qty').textContent = w + ' qty';
+    document.getElementById('gh-pay').textContent = 'Pay/' + w;
+    document.getElementById('resultsLabel').textContent = 'Price Per ' + w + ' & Purchase Total';
+    KARATS.forEach(k => {
+      const lbl = document.querySelector('#row-' + k.karat + ' .price-label');
+      if (lbl) lbl.textContent = 'Pay/' + w;
+    });
+    calcAndRender();
+  }
 
   function buildGrid() {
     const grid = document.getElementById('resultsGrid');
@@ -192,17 +221,18 @@
     const deductPct = parseFloat(document.getElementById('deductInput').value) || 0;
     const factor = 1 - deductPct / 100;
     const baseUnit = spotPrice / 20 / 24;
-    let grand = 0, totalDWT = 0, activeLines = 0;
+    const unitDiv = unit === 'gram' ? GRAMS_PER_DWT : 1;
+    let grand = 0, totalQty = 0, activeLines = 0;
 
     KARATS.forEach(k => {
-      const pay = baseUnit * k.effective * factor;
+      const pay = (baseUnit * k.effective * factor) / unitDiv;
       const qty = parseFloat(document.getElementById('dwt-' + k.karat).value) || 0;
       const sub = pay * qty;
 
       document.getElementById('pay-' + k.karat).textContent = '$' + pay.toFixed(2);
       document.getElementById('sub-' + k.karat).textContent = qty > 0 ? '$' + sub.toFixed(2) : '—';
 
-      if (qty > 0) { grand += sub; totalDWT += qty; activeLines++; }
+      if (qty > 0) { grand += sub; totalQty += qty; activeLines++; }
 
       const row = document.getElementById('row-' + k.karat);
       row.classList.remove('flash'); void row.offsetWidth; row.classList.add('flash');
@@ -210,8 +240,8 @@
 
     document.getElementById('grandTotal').textContent = '$' + grand.toFixed(2);
     document.getElementById('totalDetail').textContent = activeLines > 0
-      ? totalDWT.toFixed(2) + ' DWT · ' + activeLines + ' karat' + (activeLines>1?'s':'') + ' · ' + deductPct + '% deducted'
-      : 'Enter DWT quantities to see total';
+      ? totalQty.toFixed(2) + ' ' + unitWord() + ' · ' + activeLines + ' karat' + (activeLines>1?'s':'') + ' · ' + deductPct + '% deducted'
+      : 'Enter ' + unitWord() + ' quantities to see total';
   }
 
   function applyManual() {
@@ -231,7 +261,7 @@
       document.getElementById('sub-' + k.karat).textContent = '—';
     });
     document.getElementById('grandTotal').textContent = '$0.00';
-    document.getElementById('totalDetail').textContent = 'Enter DWT quantities to see total';
+    document.getElementById('totalDetail').textContent = 'Enter ' + unitWord() + ' quantities to see total';
   }
 
   document.addEventListener('DOMContentLoaded', () => {
